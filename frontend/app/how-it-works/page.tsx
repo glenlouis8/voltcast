@@ -191,8 +191,9 @@ export default function HowItWorks() {
             demand, so regions of different sizes compare fairly.
           </Bullet>
           <Bullet>
-            <strong>All times are UTC.</strong> The dataset is UTC end to end, so
-            the chart and table avoid any timezone guessing.
+            <strong>Times shown are each region&apos;s own local clock</strong> (PT for
+            California, CT for Texas/Midwest, ET for the Mid-Atlantic) — the
+            dataset itself stays UTC end to end internally, converted only for display.
           </Bullet>
         </ul>
       </div>

@@ -37,6 +37,19 @@ const REGION_NAMES: Record<string, string> = {
   PJM: "Mid-Atlantic",
   MISO: "Midwest",
 };
+// same zone each region's own clock runs on, matching src/features.py's TIMEZONES
+const REGION_TZ: Record<string, string> = {
+  CAL: "America/Los_Angeles",
+  TEX: "America/Chicago",
+  PJM: "America/New_York",
+  MISO: "America/Chicago",
+};
+const REGION_TZ_LABEL: Record<string, string> = {
+  CAL: "PT",
+  TEX: "CT",
+  PJM: "ET",
+  MISO: "CT",
+};
 
 function fmtMW(n: number): string {
   return Math.round(n).toLocaleString() + " MW";
@@ -92,19 +105,23 @@ export default function Home() {
     };
   }, [region]);
 
-  // Prep chart data: everything in UTC (the dataset is UTC end to end). 24h
-  // crosses midnight, so anchor the day: weekday on the first tick and at each
-  // "00" so the wrap is readable.
+  const tz = REGION_TZ[region];
+  const tzLabel = REGION_TZ_LABEL[region];
+
+  // Prep chart data: shown in the region's own local clock, not UTC (that's
+  // when people there actually feel the peak). 24h crosses midnight, so
+  // anchor the day: weekday on the first tick and at each "00" so the wrap
+  // is readable.
   const chartData =
     data?.forecast.map((row, i) => {
       const d = new Date(row.timestamp);
       const hh = d.toLocaleTimeString("en-US", {
-        timeZone: "UTC",
+        timeZone: tz,
         hour: "2-digit",
         hour12: false,
       });
       const day = d.toLocaleDateString("en-US", {
-        timeZone: "UTC",
+        timeZone: tz,
         weekday: "short",
       });
       return {
@@ -119,11 +136,11 @@ export default function Home() {
   const nextHour = data?.forecast[0] ?? null;
   const nextHourLabel = nextHour
     ? new Date(nextHour.timestamp).toLocaleTimeString("en-US", {
-        timeZone: "UTC",
+        timeZone: tz,
         hour: "2-digit",
         minute: "2-digit",
         hour12: false,
-      }) + " UTC"
+      }) + ` ${tzLabel}`
     : null;
 
   return (
@@ -201,16 +218,16 @@ export default function Home() {
           <div className={PANEL}>
             <h2 className="text-base font-semibold mb-1">
               Next 24 hours — {REGION_NAMES[region]}{" "}
-              <span className="text-muted text-[13px] font-normal">(UTC)</span>
+              <span className="text-muted text-[13px] font-normal">({tzLabel})</span>
             </h2>
             <div className="text-muted text-[13px] mb-5">
               Generated{" "}
               {new Date(data.generated_at).toLocaleString("en-US", {
-                timeZone: "UTC",
+                timeZone: tz,
                 dateStyle: "medium",
                 timeStyle: "short",
               })}{" "}
-              UTC
+              {tzLabel}
             </div>
             <ResponsiveContainer width="100%" height={360}>
               <LineChart data={chartData} margin={{ top: 10, right: 20, bottom: 0, left: 10 }}>
@@ -246,7 +263,7 @@ export default function Home() {
           {/* hourly table — same UTC data as the chart, exact numbers */}
           <div className={`${PANEL} mt-5`}>
             <h2 className="text-base font-semibold mb-1">
-              Hourly forecast <span className="text-muted text-[13px] font-normal">(UTC)</span>
+              Hourly forecast <span className="text-muted text-[13px] font-normal">({tzLabel})</span>
             </h2>
             <div className="mt-4 max-h-[420px] overflow-y-auto">
               <table className="w-full border-collapse text-sm">
@@ -269,7 +286,7 @@ export default function Home() {
                       <tr key={row.timestamp}>
                         <td className="px-3 py-2 border-b border-border">
                           {d.toLocaleString("en-US", {
-                            timeZone: "UTC",
+                            timeZone: tz,
                             weekday: "short",
                             hour: "2-digit",
                             minute: "2-digit",
