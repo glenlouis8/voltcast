@@ -29,7 +29,7 @@ from mlflow.tracking import MlflowClient
 from torch.utils.data import DataLoader
 
 from dataset import FEATURE_COLS, WindowDataset, copy_yesterday_mae
-from features import DEMAND_COLS, add_calendar_features, add_lag_features
+from features import DEMAND_COLS, add_calendar_features, add_lag_features, add_weather
 from ingestion import fetch_region
 from mlflow_setup import setup_mlflow
 from registry import get_champion, load_checkpoint
@@ -46,9 +46,10 @@ def recent_windows(region: str, scaler: dict) -> WindowDataset:
     """Last 60 days of real demand, cleaned and turned into model inputs (champion's scaling)."""
     df = fetch_region(region, os.environ["EIA_API_KEY"], days=RECENT_DAYS)
     df, _ = clean_frame(df, region)
-    df = add_lag_features(add_calendar_features(df, region)).dropna()
+    df = add_weather(add_lag_features(add_calendar_features(df, region)), region).dropna()
     for col in DEMAND_COLS:
         df[col] = (df[col] - scaler["mean"]) / scaler["std"]
+    df["temp_c"] = (df["temp_c"] - scaler["temp_mean"]) / scaler["temp_std"]
     return WindowDataset(torch.tensor(df[FEATURE_COLS].values, dtype=torch.float32))
 
 
@@ -64,7 +65,10 @@ def check_drift(region: str) -> bool:
         raise SystemExit(f"{region}: champion v{champion.version} has no copy-yesterday baseline saved. "
                          "Run registry.py again to register a fresh one.")
     model_type = tags["model_type"]
-    scaler = {"mean": float(tags["scaler_mean"]), "std": float(tags["scaler_std"])}
+    scaler = {
+        "mean": float(tags["scaler_mean"]), "std": float(tags["scaler_std"]),
+        "temp_mean": float(tags["temp_mean"]), "temp_std": float(tags["temp_std"]),
+    }
     # how the champion compared with copy-yesterday on the test year
     test_ratio = float(tags["test_mae_mw"]) / float(tags["naive_test_mae_mw"])
 

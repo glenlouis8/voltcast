@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 RAW_DIR = Path(__file__).parent.parent / "data" / "raw"
+WEATHER_DIR = Path(__file__).parent.parent / "data" / "raw" / "weather"
 FEATURES_DIR = Path(__file__).parent.parent / "data" / "features"
 
 REGIONS = ["CAL", "TEX", "PJM", "MISO"]
@@ -65,6 +66,19 @@ def add_lag_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def add_weather(df: pd.DataFrame, region: str) -> pd.DataFrame:
+    """
+    Join hourly temperature onto the demand rows. Demand is weather-driven
+    (AC/heating), but until now the model had no way to see it. A stray hour
+    Open-Meteo is missing gets filled from its neighbors rather than dropping
+    an otherwise-good demand row.
+    """
+    weather = pd.read_parquet(WEATHER_DIR / f"{region}.parquet")
+    df = df.merge(weather, on="timestamp", how="left")
+    df["temp_c"] = df["temp_c"].interpolate(limit_direction="both")
+    return df
+
+
 def scale_demand(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """
     z-score: scaled = (value - average) / spread. The average and spread come from
@@ -79,7 +93,15 @@ def scale_demand(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     for col in DEMAND_COLS:
         df[col] = (df[col] - mean) / std
 
-    return df, {"mean": float(mean), "std": float(std), "train_rows": train_end}
+    # temp_c is in Celsius, not MW, so it needs its own average/spread
+    temp_mean = df["temp_c"].iloc[:train_end].mean()
+    temp_std = df["temp_c"].iloc[:train_end].std()
+    df["temp_c"] = (df["temp_c"] - temp_mean) / temp_std
+
+    return df, {
+        "mean": float(mean), "std": float(std), "train_rows": train_end,
+        "temp_mean": float(temp_mean), "temp_std": float(temp_std),
+    }
 
 
 def build_features(region: str) -> tuple[pd.DataFrame, dict]:
@@ -87,6 +109,7 @@ def build_features(region: str) -> tuple[pd.DataFrame, dict]:
     df = df.reset_index(drop=True)
     df = add_calendar_features(df, region)
     df = add_lag_features(df)
+    df = add_weather(df, region)
 
     # the first 168 rows have no "last week" yet (lag_168 is empty), so drop them
     df = df.dropna().reset_index(drop=True)

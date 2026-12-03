@@ -21,7 +21,7 @@ import torch
 from mlflow.tracking import MlflowClient
 from torch.utils.data import DataLoader
 
-from dataset import copy_yesterday_mae, make_datasets, rescale_demand
+from dataset import copy_yesterday_mae, make_datasets, rescale_demand, rescale_temp
 from features import FEATURES_DIR
 from mlflow_setup import setup_mlflow
 from train import CHECKPOINT_DIR, build_model
@@ -44,6 +44,7 @@ def score_mw(model, dataset, model_scaler: dict, data_scaler: dict) -> tuple[flo
     with torch.no_grad():
         for X, y in DataLoader(dataset, batch_size=256, shuffle=False):
             X = rescale_demand(X, data_scaler, model_scaler)
+            X = rescale_temp(X, data_scaler, model_scaler)
 
             pred_mw = model(X) * model_scaler["std"] + model_scaler["mean"]
             actual_mw = y * data_scaler["std"] + data_scaler["mean"]
@@ -114,11 +115,17 @@ def run_registry(region: str, dry_run: bool) -> None:
     registered_name = f"voltcast-{region}"
     champion = get_champion(client, registered_name)
 
-    if champion is None:
+    if champion is None or "temp_mean" not in champion.tags:
+        # no champion yet, or it predates the weather feature (different input shape,
+        # can't be fairly scored against the challenger on today's data)
         promote = True
-        print("\nno champion yet -> the challenger becomes champion")
+        reason = "no champion yet" if champion is None else "champion predates the weather feature"
+        print(f"\n{reason} -> the challenger becomes champion")
     else:
-        champ_scaler = {"mean": float(champion.tags["scaler_mean"]), "std": float(champion.tags["scaler_std"])}
+        champ_scaler = {
+            "mean": float(champion.tags["scaler_mean"]), "std": float(champion.tags["scaler_std"]),
+            "temp_mean": float(champion.tags["temp_mean"]), "temp_std": float(champion.tags["temp_std"]),
+        }
         local = mlflow.artifacts.download_artifacts(champion.source)
         champ_model = load_checkpoint(champion.tags["model_type"], f"{local}/{region}_{champion.tags['model_type']}.pt")
         champ_val = score_mw(champ_model, val_ds, champ_scaler, data_scaler)[0]
@@ -148,6 +155,7 @@ def run_registry(region: str, dry_run: bool) -> None:
         "model_type": challenger_type, "val_mae_mw": challenger_val, "test_mae_mw": test_mae,
         "test_wape": test_wape, "naive_test_mae_mw": naive_test_mae,
         "scaler_mean": data_scaler["mean"], "scaler_std": data_scaler["std"],
+        "temp_mean": data_scaler["temp_mean"], "temp_std": data_scaler["temp_std"],
     }.items():
         client.set_model_version_tag(registered_name, version.version, key, str(value))
 

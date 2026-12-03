@@ -15,7 +15,7 @@ import pandas as pd
 import torch
 from mlflow.tracking import MlflowClient
 
-from dataset import FEATURE_COLS, FORECAST_HORIZON, SEQ_LEN, rescale_demand
+from dataset import FEATURE_COLS, FORECAST_HORIZON, SEQ_LEN, rescale_demand, rescale_temp
 from features import FEATURES_DIR
 from mlflow_setup import setup_mlflow
 from registry import get_champion, load_checkpoint
@@ -42,7 +42,10 @@ def load_champion(region: str):
         "test_mae_mw": float(tags["test_mae_mw"]),
         "test_wape": float(tags["test_wape"]),
     }
-    scaler = {"mean": float(tags["scaler_mean"]), "std": float(tags["scaler_std"])}
+    scaler = {
+        "mean": float(tags["scaler_mean"]), "std": float(tags["scaler_std"]),
+        "temp_mean": float(tags["temp_mean"]), "temp_std": float(tags["temp_std"]),
+    }
     print(f"champion: voltcast-{region} v{info['version']} ({model_type})")
     return model, info, scaler
 
@@ -64,8 +67,9 @@ def forecast(region: str) -> None:
     if age_hours > STALE_HOURS:
         print(f"WARNING: data is more than {STALE_HOURS}h old, so the forecast starts in the past")
 
-    X = torch.tensor(window[FEATURE_COLS].values, dtype=torch.float32).unsqueeze(0)  # (1, 168, 10)
+    X = torch.tensor(window[FEATURE_COLS].values, dtype=torch.float32).unsqueeze(0)  # (1, 168, len(FEATURE_COLS))
     X = rescale_demand(X, data_scaler, champ_scaler)  # the scaling the champion was trained with
+    X = rescale_temp(X, data_scaler, champ_scaler)
 
     with torch.no_grad():
         scaled = model(X)[0]  # 24 numbers, in the champion's scaling

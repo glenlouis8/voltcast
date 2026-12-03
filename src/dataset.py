@@ -19,7 +19,7 @@ SEQ_LEN = 168          # model input: the last 168 hours (1 week)
 FORECAST_HORIZON = 24  # model output: the next 24 hours
 VAL_RATIO = 0.20       # test gets the rest (20%)
 
-# the 10 columns the model sees (timestamp is not one of them).
+# the 11 columns the model sees (timestamp is not one of them).
 # load_mw MUST stay first: the target is read from column 0.
 FEATURE_COLS = [
     "load_mw",
@@ -28,10 +28,12 @@ FEATURE_COLS = [
     "month_sin", "month_cos",
     "is_weekend",
     "lag_24", "lag_168",
+    "temp_c",
 ]
 
 # positions of the columns that hold demand in (scaled) MW
 DEMAND_IDX = [FEATURE_COLS.index(c) for c in DEMAND_COLS]
+TEMP_IDX = [FEATURE_COLS.index("temp_c")]
 
 
 def rescale_demand(X: torch.Tensor, from_scaler: dict, to_scaler: dict) -> torch.Tensor:
@@ -43,6 +45,14 @@ def rescale_demand(X: torch.Tensor, from_scaler: dict, to_scaler: dict) -> torch
     X = X.clone()
     mw = X[..., DEMAND_IDX] * from_scaler["std"] + from_scaler["mean"]
     X[..., DEMAND_IDX] = (mw - to_scaler["mean"]) / to_scaler["std"]
+    return X
+
+
+def rescale_temp(X: torch.Tensor, from_scaler: dict, to_scaler: dict) -> torch.Tensor:
+    """Same idea as rescale_demand, but for temp_c (its own mean/std, in Celsius not MW)."""
+    X = X.clone()
+    celsius = X[..., TEMP_IDX] * from_scaler["temp_std"] + from_scaler["temp_mean"]
+    X[..., TEMP_IDX] = (celsius - to_scaler["temp_mean"]) / to_scaler["temp_std"]
     return X
 
 

@@ -37,6 +37,7 @@ def prep_data(region: str | None = None, days: int | None = None) -> None:
     args = (["--region", region] if region else [])
     ingest_args = args + (["--days", str(days)] if days else [])
     run("ingestion.py", *ingest_args)
+    run("weather.py", *ingest_args)
     run("validation.py", *args)
     run("features.py", *args)
 
