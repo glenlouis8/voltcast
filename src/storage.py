@@ -20,6 +20,7 @@ LOCAL_ROOT = Path(__file__).parent.parent / "data"
 # S3 prefixes (folders) inside the bucket for each kind of file.
 FORECAST_PREFIX  = "forecasts"
 REFERENCE_PREFIX = "reference"
+FORECAST_HISTORY_PREFIX = "forecasts/history"  # one dated file per region per day, kept (not overwritten)
 
 
 def _bucket() -> str | None:
@@ -128,6 +129,46 @@ def save_forecast(region: str, df: pd.DataFrame, payload: dict | None = None) ->
 def load_forecast(region: str) -> pd.DataFrame | None:
     """Load a region's 24h forecast (S3 or local). None if absent."""
     return _load(FORECAST_PREFIX, region)
+
+
+def save_forecast_snapshot(region: str, df: pd.DataFrame, date: str) -> str:
+    """
+    Keep a dated copy of a forecast (e.g. "2026-12-03") that `save_forecast`
+    would otherwise overwrite the next time inference.py runs. scorecard.py
+    reads these back once the real demand for that day is known, to see how
+    far off each day's forecast actually was.
+    """
+    bucket = _bucket()
+    key_or_name = f"{region}/{date}.parquet"
+
+    if bucket:
+        buf = io.BytesIO()
+        df.to_parquet(buf, index=False)
+        buf.seek(0)
+        key = f"{FORECAST_HISTORY_PREFIX}/{key_or_name}"
+        _s3_client().put_object(Bucket=bucket, Key=key, Body=buf.getvalue())
+        return f"s3://{bucket}/{key}"
+
+    path = LOCAL_ROOT / FORECAST_HISTORY_PREFIX / key_or_name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
+    return str(path)
+
+
+def load_forecast_snapshot(region: str, date: str) -> pd.DataFrame | None:
+    """Load the dated forecast snapshot saved on `date` (S3 or local). None if absent."""
+    bucket = _bucket()
+    key_or_name = f"{region}/{date}.parquet"
+
+    if bucket:
+        try:
+            obj = _s3_client().get_object(Bucket=bucket, Key=f"{FORECAST_HISTORY_PREFIX}/{key_or_name}")
+            return pd.read_parquet(io.BytesIO(obj["Body"].read()))
+        except Exception:
+            return None
+
+    path = LOCAL_ROOT / FORECAST_HISTORY_PREFIX / key_or_name
+    return pd.read_parquet(path) if path.exists() else None
 
 
 # ── drift reference snapshots ─────────────────────────────────────────────────

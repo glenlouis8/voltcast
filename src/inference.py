@@ -19,7 +19,7 @@ from dataset import FEATURE_COLS, FORECAST_HORIZON, SEQ_LEN, rescale_demand
 from features import FEATURES_DIR
 from mlflow_setup import setup_mlflow
 from registry import get_champion, load_checkpoint
-from storage import save_forecast
+from storage import save_forecast, save_forecast_snapshot
 
 STALE_HOURS = 12  # warn if the newest data is older than this
 
@@ -86,6 +86,8 @@ def forecast(region: str) -> None:
         ],
     }
     location = save_forecast(region, table, payload=payload)
+    today = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
+    save_forecast_snapshot(region, table, today)  # dated copy, for scorecard.py to grade later
 
     print(f"\nforecast {hours[0]:%Y-%m-%d %H:%M} -> {hours[-1]:%Y-%m-%d %H:%M} UTC")
     print(f"range: {predicted_mw.min():,.0f} to {predicted_mw.max():,.0f} MW")

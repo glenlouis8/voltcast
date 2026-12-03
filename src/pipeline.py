@@ -56,6 +56,7 @@ def mode_forecast() -> None:
     prep_data(days=FORECAST_DAYS)
     for region in REGIONS:
         run("inference.py", "--region", region)
+        run("scorecard.py", "--region", region)  # grade yesterday's forecast against today's real data
 
 
 def champion_age_days(region: str) -> float | None:
