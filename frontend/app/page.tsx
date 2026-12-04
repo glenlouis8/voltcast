@@ -133,7 +133,17 @@ export default function Home() {
   const peak = data ? Math.max(...data.forecast.map((r) => r.predicted_load_mw)) : 0;
   const trough = data ? Math.min(...data.forecast.map((r) => r.predicted_load_mw)) : 0;
 
-  const nextHour = data?.forecast[0] ?? null;
+  // "next hour" means the first forecast row that's actually still ahead of
+  // right now — not just forecast[0], which is only "next" at the moment the
+  // forecast was generated and goes stale as real time passes it by. If every
+  // row has already happened (forecast is fully stale), fall back to the last
+  // one so the hero still shows something instead of breaking.
+  const now = Date.now();
+  const nextHour =
+    data?.forecast.find((row) => new Date(row.timestamp).getTime() > now) ??
+    data?.forecast[data.forecast.length - 1] ??
+    null;
+  const nextHourStale = !!data?.forecast.length && new Date(data.forecast[data.forecast.length - 1].timestamp).getTime() <= now;
   const nextHourLabel = nextHour
     ? new Date(nextHour.timestamp).toLocaleTimeString("en-US", {
         timeZone: tz,
@@ -192,8 +202,15 @@ export default function Home() {
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-muted text-xs uppercase tracking-wider mb-1">Forecast for</div>
+                <div className="text-muted text-xs uppercase tracking-wider mb-1">
+                  {nextHourStale ? "Last forecast hour (stale)" : "Forecast for"}
+                </div>
                 <div className="text-lg font-semibold">{nextHourLabel}</div>
+                {nextHourStale && (
+                  <div className="text-[11px] text-muted mt-1">
+                    this forecast has aged past its 24h window — waiting on the next run
+                  </div>
+                )}
               </div>
             </div>
           )}
